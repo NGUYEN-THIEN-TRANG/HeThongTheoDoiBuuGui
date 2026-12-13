@@ -1,12 +1,17 @@
 
 using DichVuTheoDoi.Data;
 using DichVuTheoDoi.DTOs;
+using DichVuTheoDoi.Events;
 using DichVuTheoDoi.Models;
-using Microsoft.EntityFrameworkCore;
 using DichVuTheoDoi.Services;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Dang ky cac dich vu RabbitMQ
 builder.Services.AddSingleton<RabbitMqConnectionService>();
+builder.Services.AddSingleton<RabbitMqPublisherService>();
+
 // Dang ky PostgreSQL va Entity Framework Core
 builder.Services.AddDbContext<BuuGuiDbContext>(options =>
     options.UseNpgsql(
@@ -156,7 +161,9 @@ app.MapGet("/shipments/{trackingCode}", async (
 app.MapPost("/shipments/{trackingCode}/events", async (
     string trackingCode,
     CapNhatTrangThaiRequest request,
-    BuuGuiDbContext db) =>
+    BuuGuiDbContext db,
+    RabbitMqPublisherService publisher,
+    CancellationToken cancellationToken) =>
 {
     // Kiem tra ma van don
     if (string.IsNullOrWhiteSpace(trackingCode))
@@ -230,6 +237,10 @@ app.MapPost("/shipments/{trackingCode}/events", async (
         tenTrangThai,
         ignoreCase: false);
 
+    // Luu trang thai cu de xac dinh co thay doi hay khong
+    var trangThaiCu = buuGui.TrangThai;
+    var coThayDoiTrangThai = trangThaiCu != trangThaiMoi;
+
     var thoiGianCapNhat = DateTime.UtcNow;
     var diaDiemMoi = request.DiaDiem.Trim();
 
@@ -252,8 +263,25 @@ app.MapPost("/shipments/{trackingCode}/events", async (
 
     db.LichSuBuuGuis.Add(lichSu);
 
-    // Luu ca hai thay doi vao PostgreSQL
+    // Luu thay doi vao PostgreSQL
     await db.SaveChangesAsync();
+
+    // Chi phat su kien khi trang thai thuc su thay doi
+    if (coThayDoiTrangThai)
+    {
+        var suKien = new BuuGuiStatusChangedEvent
+        {
+            TrackingCode = buuGui.MaVanDon,
+            Sender = buuGui.NguoiGui,
+            Receiver = buuGui.NguoiNhan,
+            Location = lichSu.DiaDiem,
+            Status = lichSu.TrangThai.ToString(),
+            Time = lichSu.ThoiGian,
+            Note = lichSu.GhiChu
+        };
+
+        await publisher.PublishAsync(suKien, cancellationToken);
+    }
 
     return Results.Ok(new
     {
@@ -308,7 +336,7 @@ app.MapGet("/shipments/{trackingCode}/history", async (
             time = x.ThoiGian,
             note = x.GhiChu
         })
-        .ToListAsync(); // Tra ve danh sach lich su
+        .ToListAsync();
 
     return Results.Ok(new
     {
@@ -317,6 +345,7 @@ app.MapGet("/shipments/{trackingCode}/history", async (
         history = lichSu
     });
 });
+
 
 // API kiem tra ket noi RabbitMQ
 app.MapGet("/rabbitmq/health", async (
@@ -346,4 +375,3 @@ app.MapGet("/rabbitmq/health", async (
 });
 
 app.Run();
-
