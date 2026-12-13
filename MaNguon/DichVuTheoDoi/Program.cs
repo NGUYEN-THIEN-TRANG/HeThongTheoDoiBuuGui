@@ -3,9 +3,10 @@ using DichVuTheoDoi.Data;
 using DichVuTheoDoi.DTOs;
 using DichVuTheoDoi.Models;
 using Microsoft.EntityFrameworkCore;
+using DichVuTheoDoi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
-
+builder.Services.AddSingleton<RabbitMqConnectionService>();
 // Dang ky PostgreSQL va Entity Framework Core
 builder.Services.AddDbContext<BuuGuiDbContext>(options =>
     options.UseNpgsql(
@@ -317,4 +318,32 @@ app.MapGet("/shipments/{trackingCode}/history", async (
     });
 });
 
+// API kiem tra ket noi RabbitMQ
+app.MapGet("/rabbitmq/health", async (
+    RabbitMqConnectionService rabbitMq,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var connection = await rabbitMq.GetConnectionAsync(
+            cancellationToken);
+
+        return Results.Ok(new
+        {
+            service = "RabbitMQ",
+            connected = connection.IsOpen,
+            message = "Ket noi RabbitMQ thanh cong"
+        });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(
+            title: "Khong the ket noi RabbitMQ",
+            detail: ex.Message,
+            statusCode: 503
+        );
+    }
+});
+
 app.Run();
+
