@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/MaNguon/">
     <Project Path="MaNguon/DichVuTheoDoi/DichVuTheoDoi.csproj" />
+    <Project Path="MaNguon/DichVuThongBao/DichVuThongBao.csproj" />
   </Folder>
 </Solution>
